@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Book a time</title>
+<style>
+  :root { --ink:#1d1d1f; --muted:#6e6e73; --line:#e5e5ea; --accent:#2a5bd7; --bg:#fbfbfd; --card:#fff; --bad:#c0392b; }
+  @media (prefers-color-scheme: dark) { :root { --ink:#f5f5f7; --muted:#a1a1a6; --line:#3a3a3c; --accent:#6e9bff; --bg:#111113; --card:#1c1c1e; } }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color:var(--ink); background:var(--bg); }
+  main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  h1 { font-size: 30px; margin: 0 0 4px; letter-spacing: -0.01em; }
+  .sub { color: var(--muted); margin: 0 0 6px; }
+  .desc { margin: 12px 0 0; white-space: pre-wrap; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-top: 24px; }
+  h2 { font-size: 15px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; }
+  .days { display: flex; gap: 8px; overflow-x: auto; padding-bottom: 6px; }
+  .day { flex: 0 0 auto; min-width: 74px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; text-align: center; }
+  .day b { display: block; font-size: 20px; }
+  .day small { color: var(--muted); }
+  .day[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent) inset; }
+  .times { display: grid; grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); gap: 8px; margin-top: 14px; }
+  .time { padding: 10px; border: 1px solid var(--accent); color: var(--accent); background: transparent; border-radius: 10px; font: inherit; font-weight: 600; cursor: pointer; }
+  .time[aria-pressed="true"] { background: var(--accent); color: #fff; }
+  label { display: block; font-weight: 600; margin: 14px 0 4px; }
+  input, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; font: inherit; color: var(--ink); background: var(--bg); }
+  textarea { min-height: 80px; resize: vertical; }
+  .hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+  button.go { margin-top: 18px; padding: 12px 20px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  button.go:disabled { opacity: .5; cursor: default; }
+  .note { color: var(--muted); font-size: 14px; }
+  .err { color: var(--bad); margin-top: 10px; }
+  .done h1 { color: var(--accent); }
+  footer { margin-top: 40px; color: var(--muted); font-size: 13px; text-align: center; }
+</style>
+</head>
+<body>
+<main id="app"><p class="note">Loading…</p></main>
+<footer>Booking by Remnant Workspace</footer>
+<script>
+"use strict";
+// Public by design: the database only lets visitors see free times and book one.
+const CLOUD = "https://aarszbmfqzkgitdaetgc.supabase.co";
+const KEY = "sb_publishable_pSioOBF1SLz1BjxKHDx7hg_60Ey48mr";
+const params = new URLSearchParams(location.search);
+const slug = (params.get("p") || location.hash.slice(1) || "").toLowerCase();
+const app = document.getElementById("app");
+const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+let page = null, chosenDay = null, chosenSlot = null;
+
+function el(tag, attrs = {}, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "on") for (const [ev, fn] of Object.entries(v)) e.addEventListener(ev, fn);
+    else if (v !== false && v != null) e.setAttribute(k, v === true ? "" : v);
+  }
+  for (const k of kids.flat()) if (k != null) e.append(k);
+  return e;
+}
+async function rpc(name, body) {
+  const r = await fetch(`${CLOUD}/rest/v1/rpc/${name}`, {
+    method: "POST", headers: { apikey: KEY, "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const text = await r.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!r.ok) throw new Error((data && data.message) || "Something went wrong. Please try again.");
+  return data;
+}
+const dayKey = d => d.toLocaleDateString("en-CA", { timeZone: zone });
+const fmtTime = d => d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const fmtLong = d => d.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
+
+async function load() {
+  if (!slug) { app.replaceChildren(el("h1", {}, "Book a time"), el("p", { class: "sub" }, "This link is missing the booking page name.")); return; }
+  try { page = await rpc("booking_slots", { p_slug: slug }); }
+  catch (e) { app.replaceChildren(el("h1", {}, "Book a time"), el("p", { class: "err" }, e.message)); return; }
+  if (!page) { app.replaceChildren(el("h1", {}, "Book a time"), el("p", { class: "sub" }, "This booking page isn’t available.")); return; }
+  document.title = page.title;
+  page.slots = page.slots.map(s => new Date(s));
+  chosenDay = page.slots.length ? dayKey(page.slots[0]) : null;
+  render();
+}
+
+function render(error) {
+  const byDay = new Map();
+  for (const s of page.slots) { const k = dayKey(s); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(s); }
+  const head = [
+    el("h1", {}, page.title),
+    el("p", { class: "sub" }, [page.host, `${page.duration} minutes`].filter(Boolean).join(" · ")),
+    page.description ? el("p", { class: "desc" }, page.description) : null,
+  ];
+  if (!byDay.size) { app.replaceChildren(...head, el("div", { class: "card" }, el("p", {}, "No times are free right now. Please check back later."))); return; }
+  const days = el("div", { class: "days", role: "group", "aria-label": "Days" },
+    [...byDay.keys()].map(k => {
+      const d = byDay.get(k)[0];
+      return el("button", { class: "day", type: "button", "aria-pressed": String(k === chosenDay),
+        on: { click: () => { chosenDay = k; chosenSlot = null; render(); } } },
+        el("small", {}, d.toLocaleDateString([], { weekday: "short" })), el("b", {}, d.getDate()),
+        el("small", {}, d.toLocaleDateString([], { month: "short" })));
+    }));
+  const times = el("div", { class: "times", role: "group", "aria-label": "Times" },
+    (byDay.get(chosenDay) || []).map(s => el("button", { class: "time", type: "button",
+      "aria-pressed": String(chosenSlot && s.getTime() === chosenSlot.getTime()),
+      on: { click: () => { chosenSlot = s; render(); setTimeout(() => document.getElementById("name")?.focus(), 0); } } }, fmtTime(s))));
+  const pick = el("div", { class: "card" }, el("h2", {}, "Pick a time"), days, times,
+    el("p", { class: "note" }, `Times are shown in your time zone (${zone.replace(/_/g, " ")}).`));
+  const parts = [...head, pick];
+  if (chosenSlot) {
+    const form = el("form", { class: "card", on: { submit: book } },
+      el("h2", {}, `${fmtLong(chosenSlot)}, ${fmtTime(chosenSlot)}`),
+      el("label", { for: "name" }, "Your name"), el("input", { id: "name", name: "name", required: true, maxlength: 80, autocomplete: "name" }),
+      el("label", { for: "email" }, "Email"), el("input", { id: "email", name: "email", type: "email", required: true, maxlength: 200, autocomplete: "email" }),
+      el("label", { for: "note" }, "Anything to share? (optional)"), el("textarea", { id: "note", name: "note", maxlength: 1000 }),
+      el("div", { class: "hp", "aria-hidden": "true" }, el("label", {}, "Website", el("input", { name: "website", tabindex: "-1", autocomplete: "off" }))),
+      error ? el("p", { class: "err", role: "alert" }, error) : null,
+      el("button", { class: "go", type: "submit" }, "Book this time"));
+    parts.push(form);
+  }
+  app.replaceChildren(...parts);
+}
+
+async function book(ev) {
+  ev.preventDefault();
+  const f = ev.target, btn = f.querySelector("button.go");
+  btn.disabled = true; btn.textContent = "Booking…";
+  try {
+    const res = await rpc("book_slot", { p_slug: slug, p_start: chosenSlot.toISOString(),
+      p_name: f.name.value, p_email: f.email.value, p_note: f.note.value, p_website: f.website.value });
+    const start = new Date(res.starts);
+    app.replaceChildren(el("div", { class: "done" },
+      el("h1", {}, "You’re booked"),
+      el("p", { class: "sub" }, res.host && !res.title.includes(res.host) ? `${res.title} with ${res.host}` : res.title),
+      el("div", { class: "card" }, el("p", {}, el("b", {}, `${fmtLong(start)}, ${fmtTime(start)}`)),
+        el("p", { class: "note" }, `${page.duration} minutes. ${res.host || "Your host"} will be in touch at ${f.email.value}.`))));
+  } catch (e) {
+    try { page = await rpc("booking_slots", { p_slug: slug }); page.slots = page.slots.map(s => new Date(s)); } catch {}
+    if (!page.slots.some(s => s.getTime() === chosenSlot.getTime())) chosenSlot = null;
+    render(e.message);
+  }
+}
+load();
+</script>
+</body>
+</html>

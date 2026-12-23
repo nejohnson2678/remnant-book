@@ -132,12 +132,25 @@ async function book(ev) {
       el("h1", {}, "You’re booked"),
       el("p", { class: "sub" }, res.host && !res.title.includes(res.host) ? `${res.title} with ${res.host}` : res.title),
       el("div", { class: "card" }, el("p", {}, el("b", {}, `${fmtLong(start)}, ${fmtTime(start)}`)),
-        el("p", { class: "note" }, `${page.duration} minutes. ${res.host || "Your host"} will be in touch at ${f.email.value}.`))));
+        el("p", { class: "note" }, `${page.duration} minutes. ${res.host || "Your host"} will be in touch at ${f.email.value}.`),
+        el("button", { class: "go", type: "button", on: { click: () => saveIcs(res, start) } }, "Add to my calendar"))));
   } catch (e) {
     try { page = await rpc("booking_slots", { p_slug: slug }); page.slots = page.slots.map(s => new Date(s)); } catch {}
     if (!page.slots.some(s => s.getTime() === chosenSlot.getTime())) chosenSlot = null;
     render(e.message);
   }
+}
+// A calendar file for the visitor's own calendar app (made here in the browser; nothing is sent).
+function saveIcs(res, start) {
+  const end = res.ends ? new Date(res.ends) : new Date(start.getTime() + page.duration * 60000);
+  const stamp = d => d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}/, "");
+  const clean = t => String(t || "").replace(/[\\;,]/g, m => "\\" + m).replace(/\r?\n/g, " ");
+  const title = res.host && !res.title.includes(res.host) ? `${res.title} with ${res.host}` : res.title;
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//Remnant//Booking//EN", "CALSCALE:GREGORIAN", "METHOD:PUBLISH",
+    "BEGIN:VEVENT", `UID:${res.id}@remnant-book`, `DTSTAMP:${stamp(new Date())}`, `DTSTART:${stamp(start)}`, `DTEND:${stamp(end)}`,
+    `SUMMARY:${clean(title)}`, `DESCRIPTION:${clean("Booked through " + location.href)}`, "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  const a = el("a", { href: URL.createObjectURL(new Blob([ics], { type: "text/calendar" })), download: "booking.ics" });
+  document.body.append(a); a.click(); a.remove();
 }
 load();
 </script>

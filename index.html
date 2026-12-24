@@ -132,7 +132,7 @@ async function book(ev) {
       el("h1", {}, "You’re booked"),
       el("p", { class: "sub" }, res.host && !res.title.includes(res.host) ? `${res.title} with ${res.host}` : res.title),
       el("div", { class: "card" }, el("p", {}, el("b", {}, `${fmtLong(start)}, ${fmtTime(start)}`)),
-        el("p", { class: "note" }, `${page.duration} minutes. ${res.host || "Your host"} will be in touch at ${f.email.value}.`),
+        el("p", { class: "note" }, `${page.duration} minutes. A confirmation email is on its way to ${f.email.value}.`),
         el("button", { class: "go", type: "button", on: { click: () => saveIcs(res, start) } }, "Add to my calendar"))));
   } catch (e) {
     try { page = await rpc("booking_slots", { p_slug: slug }); page.slots = page.slots.map(s => new Date(s)); } catch {}
